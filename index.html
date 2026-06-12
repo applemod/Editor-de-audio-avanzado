@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio Studio Pro - Edición por Efectos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #1e1e2e;
+            color: #d1d1d1;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+        .toolbar {
+            background: #2b2b3b;
+            border-bottom: 1px solid #3f3f4f;
+            padding: 4px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .btn-effect {
+            background: #3b3b4b;
+            border: 1px solid #4f4f5f;
+            padding: 4px 12px;
+            font-size: 13px;
+            border-radius: 2px;
+            color: #efefef;
+        }
+        .btn-effect:hover:not(:disabled) {
+            background: #4b4b5b;
+            border-color: #6f6f7f;
+        }
+        .btn-effect:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .canvas-area {
+            background: #000;
+            margin: 20px;
+            border: 1px solid #333;
+            height: 250px;
+            position: relative;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active {
+            display: flex;
+        }
+        .modal-content {
+            background: #2d2d3d;
+            border: 1px solid #555;
+            padding: 20px;
+            width: 400px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        .slider-v {
+            appearance: slider-vertical;
+            width: 14px;
+            height: 120px;
+        }
+        .playhead {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 1px;
+            height: 100%;
+            background: white;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <div class="toolbar">
+        <button onclick="document.getElementById('audioInput').click()" class="btn-effect bg-blue-700">Archivo</button>
+        <button id="btnRecord" onclick="toggleRecord()" class="btn-effect bg-red-700 text-white font-semibold">Grabar</button>
+        <div class="w-px h-6 bg-gray-600 mx-1"></div>
+        <button id="btnUndo" onclick="undo()" class="btn-effect" title="Deshacer" disabled>⟲</button>
+        <button id="btnRedo" onclick="redo()" class="btn-effect" title="Rehacer" disabled>⟳</button>
+        <div class="w-px h-6 bg-gray-600 mx-1"></div>
+        <button id="btnEq" onclick="openModal('modalEq')" class="btn-effect" disabled>Ecualizador</button>
+        <button id="btnEco" onclick="openModal('modalEco')" class="btn-effect" disabled>Eco</button>
+        <button id="btnReverb" onclick="openModal('modalReverb')" class="btn-effect" disabled>Reverberación</button>
+        <button id="btnFlanger" onclick="openModal('modalFlanger')" class="btn-effect" disabled>Flanger</button>
+        <button id="btnTremolo" onclick="openModal('modalTremolo')" class="btn-effect" disabled>Tremolo</button>
+        <button id="btnDist" onclick="openModal('modalDist')" class="btn-effect" disabled>Distorsión</button>
+        <button id="btnSpeed" onclick="openModal('modalSpeed')" class="btn-effect" disabled>Velocidad</button>
+        <button id="btnPitch" onclick="openModal('modalPitch')" class="btn-effect" disabled>Tono</button>
+        <button id="btnNorm" onclick="openModal('modalNorm')" class="btn-effect" disabled>Normalizar</button>
+        <button id="btnRev" onclick="applyReverse()" class="btn-effect" disabled>Reversa</button>
+        <div class="flex-grow"></div>
+        <button id="btnExport" onclick="exportWav()" class="btn-effect bg-green-700" disabled>Exportar</button>
+    </div>
+
+    <input type="file" id="audioInput" accept="audio/*" class="hidden">
+
+    <div class="canvas-area">
+        <canvas id="mainCanvas" class="w-full h-full"></canvas>
+        <div id="playhead" class="playhead hidden"></div>
+    </div>
+
+    <div class="bg-gray-900 p-4 flex items-center gap-4 border-t border-gray-800">
+        <button id="btnPlay" class="btn-effect" disabled>Play</button>
+        <button id="btnStop" class="btn-effect" disabled>Stop</button>
+        <div class="font-mono text-sm" id="timeDisplay">00:00 / 00:00</div>
+        
+        <!-- Interruptor de espectrograma -->
+        <label class="flex items-center gap-2 text-xs cursor-pointer ml-4">
+            <input type="checkbox" id="spectrogramToggle" class="accent-blue-500">
+            <span>Espectrograma</span>
+        </label>
+
+        <input type="range" id="volRange" min="0" max="1" step="0.1" value="0.8" class="ml-auto w-32">
+    </div>
+
+    <!-- Modales individuales -->
+    
+    <div id="modalEq" class="modal">
+        <div class="modal-content w-auto max-w-5xl">
+            <h3 class="mb-4 text-lg">Ecualizador de 20 bandas</h3>
+            <div id="eqContainer" class="flex gap-2 overflow-x-auto p-2 bg-black/20 mb-4"></div>
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyEqLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalEq')" class="btn-effect">Cancelar</button>
+                <button onclick="applyEq()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalEco" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Efecto Eco</h3>
+            <label class="block text-xs mb-1">Retraso (Segundos)</label>
+            <input type="range" id="ecoDelay" min="0.1" max="2" step="0.1" value="0.5" class="w-full mb-4">
+            <label class="block text-xs mb-1">Decaimiento (Feedback)</label>
+            <input type="range" id="ecoFeedback" min="0" max="0.9" step="0.1" value="0.4" class="w-full mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyEcoLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalEco')" class="btn-effect">Cancelar</button>
+                <button onclick="applyEco()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalDist" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Distorsión</h3>
+            <label class="block text-xs mb-1">Cantidad</label>
+            <input type="range" id="distAmt" min="0" max="100" step="1" value="20" class="w-full mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyDistLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalDist')" class="btn-effect">Cancelar</button>
+                <button onclick="applyDist()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalSpeed" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Velocidad de Reproducción</h3>
+            <label class="block text-xs mb-1">Factor (0.5x - 3.0x)</label>
+            <input type="range" id="speedAmt" min="0.5" max="3" step="0.1" value="1" class="w-full mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applySpeedLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalSpeed')" class="btn-effect">Cancelar</button>
+                <button onclick="applySpeed()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalPitch" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Cambiar Tono (Pitch)</h3>
+            <label class="block text-xs mb-1">Semitonos (-12 a 12)</label>
+            <input type="range" id="pitchAmt" min="-12" max="12" step="1" value="0" class="w-full mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyPitchLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalPitch')" class="btn-effect">Cancelar</button>
+                <button onclick="applyPitch()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalReverb" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Reverberación</h3>
+            <label class="block text-xs mb-1">Tamaño de sala</label>
+            <input type="range" id="reverbRoomSize" min="0.1" max="4.0" step="0.1" value="2.0" class="w-full mb-4">
+            
+            <label class="block text-xs mb-1">Feedback</label>
+            <input type="range" id="reverbFeedback" min="0.0" max="0.98" step="0.01" value="0.85" class="w-full mb-4">
+            
+            <label class="block text-xs mb-1">Pre-delay: <span id="reverbPreDelayVal">20</span> ms</label>
+            <input type="range" id="reverbPreDelay" min="0" max="200" step="1" value="20" class="w-full mb-4" oninput="document.getElementById('reverbPreDelayVal').innerText = this.value">
+
+            <label class="block text-xs mb-1">Difusión (0 - 100)</label>
+            <input type="range" id="reverbDiffusion" min="0" max="100" step="1" value="50" class="w-full mb-4">
+
+            <label class="block text-xs mb-1">Reverberación estérea: <span id="reverbStereoVal">50</span>%</label>
+            <input type="range" id="reverbStereo" min="0" max="100" step="1" value="50" class="w-full mb-4" oninput="document.getElementById('reverbStereoVal').innerText = this.value">
+
+            <label class="block text-xs mb-1">Mix (Seco/Mojado): <span id="reverbMixVal">50</span>%</label>
+            <input type="range" id="reverbMix" min="0" max="100" step="1" value="50" class="w-full mb-4" oninput="document.getElementById('reverbMixVal').innerText = this.value">
+            
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyReverbLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalReverb')" class="btn-effect">Cancelar</button>
+                <button onclick="applyReverb()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalFlanger" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Efecto Flanger</h3>
+            <label class="block text-xs mb-1">Frecuencia (Hz)</label>
+            <input type="range" id="flangerFreq" min="0.1" max="5" step="0.1" value="0.5" class="w-full mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyFlangerLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalFlanger')" class="btn-effect">Cancelar</button>
+                <button onclick="applyFlanger()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalTremolo" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Efecto Tremolo</h3>
+            <label class="block text-xs mb-1">Velocidad: <span id="tremoloVal">5</span> Hz</label>
+            <input type="range" id="tremoloFreq" min="1" max="497" step="1" value="5" class="w-full mb-4" oninput="document.getElementById('tremoloVal').innerText = this.value">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyTremoloLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalTremolo')" class="btn-effect">Cancelar</button>
+                <button onclick="applyTremolo()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- modal normalizar -->
+    <div id="modalNorm" class="modal">
+        <div class="modal-content">
+            <h3 class="mb-4">Normalizar</h3>
+            <label class="block text-xs mb-1">Amplitud máxima (dB): <span id="normDbVal">-1.0</span></label>
+            <input type="range" id="normDb" min="-20" max="0" step="0.1" value="-1" class="w-full mb-4" oninput="document.getElementById('normDbVal').innerText = parseFloat(this.value).toFixed(1)">
+            <div class="flex justify-end gap-2">
+                <button onclick="previewEffect(applyNormLogic)" class="btn-effect bg-gray-600">Vista previa</button>
+                <button onclick="closeModal('modalNorm')" class="btn-effect">Cancelar</button>
+                <button onclick="applyNorm()" class="btn-effect bg-blue-600">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let audioCtx, currentBuffer;
+        let source, previewSource, isPlaying = false, isPreviewing = false, startTime = 0, startedAt = 0, animFrame;
+        let analyser;
+        
+        let undoStack = [];
+        let redoStack = [];
+        let spectrogramData = []; // Almacena el espectrograma precalculado de todo el búfer
+        let viewMode = 'waveform';
+
+        // Variables de grabación
+        let mediaRecorder;
+        let recordedChunks = [];
+        let isRecording = false;
+        let recordStream;
+        
+        let eqGains = new Array(20).fill(0);
+        const freqs = [32, 64, 125, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 10000, 12000, 16000];
+
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const playhead = document.getElementById('playhead');
+
+        const container = document.getElementById('eqContainer');
+        freqs.forEach((f, i) => {
+            const div = document.createElement('div');
+            div.className = 'flex flex-col items-center';
+            div.innerHTML = `<input type="range" min="-20" max="20" value="0" class="slider-v" oninput="eqGains[${i}]=this.value"><span class="text-[9px] mt-1">${f<1000?f:f/1000+'k'}</span>`;
+            container.appendChild(div);
+        });
+
+        function openModal(id) { document.getElementById(id).classList.add('active'); }
+        function closeModal(id) { 
+            stopPreview();
+            document.getElementById(id).classList.remove('active'); 
+        }
+
+        document.getElementById('spectrogramToggle').addEventListener('change', function() {
+            viewMode = this.checked ? 'spectrogram' : 'waveform';
+            draw();
+        });
+
+        document.getElementById('audioInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (!audioCtx) audioCtx = new AudioContext();
+            
+            const arrayBuffer = await file.arrayBuffer();
+            const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+            
+            undoStack = [];
+            redoStack = [];
+            currentBuffer = decoded;
+            
+            precomputeSpectrogram();
+            enableButtons();
+            updateHistoryButtons();
+            draw();
+        });
+
+        // Control de grabación de micrófono
+        async function toggleRecord() {
+            if (!isRecording) {
+                if (!audioCtx) audioCtx = new AudioContext();
+                try {
+                    recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    recordedChunks = [];
+                    mediaRecorder = new MediaRecorder(recordStream);
+                    
+                    mediaRecorder.ondataavailable = (e) => {
+                        if (e.data.size > 0) recordedChunks.push(e.data);
+                    };
+
+                    mediaRecorder.onstop = async () => {
+                        const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+                        const arrayBuffer = await blob.arrayBuffer();
+                        audioCtx.decodeAudioData(arrayBuffer, (decoded) => {
+                            undoStack = [];
+                            redoStack = [];
+                            currentBuffer = decoded;
+                            precomputeSpectrogram();
+                            enableButtons();
+                            updateHistoryButtons();
+                            draw();
+                        }, (err) => {
+                            console.error("Error al decodificar audio de grabación", err);
+                        });
+                        
+                        recordStream.getTracks().forEach(track => track.stop());
+                    };
+
+                    mediaRecorder.start();
+                    isRecording = true;
+                    const btn = document.getElementById('btnRecord');
+                    btn.innerText = 'Detener';
+                    btn.classList.remove('bg-red-700');
+                    btn.classList.add('bg-red-500', 'animate-pulse');
+                } catch (err) {
+                    console.error("Error al solicitar acceso al micrófono", err);
+                }
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                const btn = document.getElementById('btnRecord');
+                btn.innerText = 'Grabar';
+                btn.classList.remove('bg-red-500', 'animate-pulse');
+                btn.classList.add('bg-red-700');
+            }
+        }
+
+        function saveState() {
+            undoStack.push(currentBuffer);
+            redoStack = [];
+            updateHistoryButtons();
+        }
+
+        function undo() {
+            if (undoStack.length === 0) return;
+            stop();
+            redoStack.push(currentBuffer);
+            currentBuffer = undoStack.pop();
+            precomputeSpectrogram();
+            draw();
+            updateHistoryButtons();
+        }
+
+        function redo() {
+            if (redoStack.length === 0) return;
+            stop();
+            undoStack.push(currentBuffer);
+            currentBuffer = redoStack.pop();
+            precomputeSpectrogram();
+            draw();
+            updateHistoryButtons();
+        }
+
+        function updateHistoryButtons() {
+            document.getElementById('btnUndo').disabled = undoStack.length === 0;
+            document.getElementById('btnRedo').disabled = redoStack.length === 0;
+        }
+
+        function enableButtons() {
+            ['btnEq','btnEco','btnReverb','btnFlanger','btnTremolo','btnDist','btnSpeed','btnPitch','btnNorm','btnRev','btnPlay','btnStop','btnExport'].forEach(id => {
+                const el = document.getElementById(id);
+                if(el) el.disabled = false;
+            });
+        }
+
+        // Mapeo térmico clásico para la paleta de colores del espectrograma (Negro -> Violeta -> Azul -> Naranja -> Amarillo -> Blanco)
+        function getSpectrogramColor(val) {
+            if (val < 40) {
+                const f = val / 40;
+                return `rgb(${Math.floor(40 * f)}, 0, ${Math.floor(90 * f)})`;
+            } else if (val < 110) {
+                const f = (val - 40) / 70;
+                return `rgb(${Math.floor(40 * (1 - f))}, ${Math.floor(100 * f)}, ${Math.floor(90 + 130 * f)})`;
+            } else if (val < 180) {
+                const f = (val - 110) / 70;
+                return `rgb(${Math.floor(255 * f)}, ${Math.floor(100 - 50 * f)}, ${Math.floor(220 * (1 - f))})`;
+            } else {
+                const f = (val - 180) / 75;
+                return `rgb(255, ${Math.floor(50 + 205 * f)}, ${Math.floor(255 * f)})`;
+            }
+        }
+
+        // Algoritmo de Transformada Rápida de Fourier (FFT) in-place Cooley-Tukey (Decimación en tiempo)
+        function bitReverse(n, bits) {
+            let reversed = 0;
+            for (let i = 0; i < bits; i++) {
+                if ((n & (1 << i)) !== 0) {
+                    reversed |= (1 << (bits - 1 - i));
+                }
+            }
+            return reversed;
+        }
+
+        function computeFFT(real, imag) {
+            const n = real.length;
+            const bits = Math.round(Math.log2(n));
+            
+            for (let i = 0; i < n; i++) {
+                const j = bitReverse(i, bits);
+                if (i < j) {
+                    let temp = real[i];
+                    real[i] = real[j];
+                    real[j] = temp;
+                    temp = imag[i];
+                    imag[i] = imag[j];
+                    imag[j] = temp;
+                }
+            }
+            
+            for (let len = 2; len <= n; len <<= 1) {
+                const angle = -2 * Math.PI / len;
+                const wlen_re = Math.cos(angle);
+                const wlen_im = Math.sin(angle);
+                for (let i = 0; i < n; i += len) {
+                    let w_re = 1;
+                    let w_im = 0;
+                    for (let j = 0; j < len / 2; j++) {
+                        const u_re = real[i + j];
+                        const u_im = imag[i + j];
+                        const v_idx = i + j + len / 2;
+                        const v_re = real[v_idx] * w_re - imag[v_idx] * w_im;
+                        const v_im = real[v_idx] * w_im + imag[v_idx] * w_re;
+                        
+                        real[i + j] = u_re + v_re;
+                        imag[i + j] = u_im + v_im;
+                        real[v_idx] = u_re - v_re;
+                        imag[v_idx] = u_im - v_im;
+                        
+                        const next_w_re = w_re * wlen_re - w_im * wlen_im;
+                        const next_w_im = w_re * wlen_im + w_im * wlen_re;
+                        w_re = next_w_re;
+                        w_im = next_w_im;
+                    }
+                }
+            }
+        }
+
+        // Calcula el espectrograma completo sobre 1024 puntos de muestreo distribuidos
+        function precomputeSpectrogram() {
+            if (!currentBuffer) return;
+            const data = currentBuffer.getChannelData(0);
+            const numCols = 1024; 
+            const fftSize = 256; 
+            const halfSize = fftSize / 2;
+            
+            spectrogramData = [];
+            const hopSize = Math.floor((data.length - fftSize) / numCols);
+            
+            for (let col = 0; col < numCols; col++) {
+                const startSample = col * hopSize;
+                const real = new Float32Array(fftSize);
+                const imag = new Float32Array(fftSize);
+                
+                for (let i = 0; i < fftSize; i++) {
+                    const idx = startSample + i;
+                    // Ventana de Hann para suprimir las fugas de frecuencia
+                    const win = 0.5 * (1 - Math.cos(2 * Math.PI * i / (fftSize - 1)));
+                    real[i] = (idx < data.length) ? data[idx] * win : 0;
+                    imag[i] = 0;
+                }
+                
+                computeFFT(real, imag);
+                
+                const magnitudes = new Float32Array(halfSize);
+                for (let bin = 0; bin < halfSize; bin++) {
+                    const re = real[bin];
+                    const im = imag[bin];
+                    const mag = Math.sqrt(re * re + im * im) / halfSize;
+                    // Escala logarítmica para realzar armónicos sutiles
+                    magnitudes[bin] = Math.max(0, Math.min(255, Math.log10(1 + mag * 600) * 110)); 
+                }
+                spectrogramData.push(magnitudes);
+            }
+        }
+
+        function draw() {
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+            const width = canvas.width;
+            const height = canvas.height;
+            
+            if (viewMode === 'waveform') {
+                const data = currentBuffer.getChannelData(0);
+                const step = Math.ceil(data.length / width);
+                const amp = height / 2;
+                
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0,0,width, height);
+                ctx.strokeStyle = '#00ff00';
+                ctx.beginPath();
+                for(let i=0; i<width; i++) {
+                    let min=1, max=-1;
+                    for(let j=0; j<step; j++) {
+                        const v = data[i*step + j];
+                        if(v < min) min = v;
+                        if(v > max) max = v;
+                    }
+                    ctx.moveTo(i, (1+min)*amp);
+                    ctx.lineTo(i, (1+max)*amp);
+                }
+                ctx.stroke();
+            } else {
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0,0,width, height);
+                
+                if (spectrogramData.length > 0) {
+                    const numCols = spectrogramData.length;
+                    const halfSize = spectrogramData[0].length;
+                    
+                    const colWidth = width / numCols;
+                    const binHeight = height / halfSize;
+                    
+                    for (let col = 0; col < numCols; col++) {
+                        const magnitudes = spectrogramData[col];
+                        const x = col * colWidth;
+                        
+                        for (let bin = 0; bin < halfSize; bin++) {
+                            const val = magnitudes[bin];
+                            ctx.fillStyle = getSpectrogramColor(val);
+                            const y = height - (bin * binHeight) - binHeight;
+                            ctx.fillRect(Math.floor(x), Math.floor(y), Math.ceil(colWidth), Math.ceil(binHeight));
+                        }
+                    }
+                }
+            }
+            playhead.classList.remove('hidden');
+        }
+
+        async function process(logicFn) {
+            stop();
+            saveState();
+            
+            const targetChannels = 2;
+            const offCtx = new OfflineAudioContext(targetChannels, currentBuffer.length, currentBuffer.sampleRate);
+            const src = offCtx.createBufferSource();
+            src.buffer = currentBuffer;
+            
+            const output = logicFn(offCtx, src);
+            output.connect(offCtx.destination);
+            src.start();
+            
+            currentBuffer = await offCtx.startRendering();
+            precomputeSpectrogram();
+            draw();
+        }
+
+        function previewEffect(logicFn) {
+            if (isPreviewing) {
+                stopPreview();
+                return;
+            }
+            stop();
+            isPreviewing = true;
+            previewSource = audioCtx.createBufferSource();
+            previewSource.buffer = currentBuffer;
+            
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            
+            const output = logicFn(audioCtx, previewSource);
+            const volume = audioCtx.createGain();
+            volume.gain.value = document.getElementById('volRange').value;
+            
+            output.connect(analyser);
+            analyser.connect(volume);
+            volume.connect(audioCtx.destination);
+            
+            previewSource.start(0, startTime);
+            previewSource.onended = () => {
+                isPreviewing = false;
+                isPlaying = false;
+            };
+            
+            startedAt = audioCtx.currentTime - startTime;
+            tick();
+        }
+
+        function stopPreview() {
+            if (previewSource) {
+                try { previewSource.stop(); } catch(e) {}
+                previewSource = null;
+            }
+            isPreviewing = false;
+        }
+
+        // Lógica de efectos
+        function applyEqLogic(ctx, src) {
+            let last = src;
+            freqs.forEach((f, i) => {
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'peaking';
+                filter.frequency.value = f;
+                filter.gain.value = eqGains[i];
+                last.connect(filter);
+                last = filter;
+            });
+            return last;
+        }
+
+        function applyEcoLogic(ctx, src) {
+            const delayTime = parseFloat(document.getElementById('ecoDelay').value);
+            const feedbackVal = parseFloat(document.getElementById('ecoFeedback').value);
+            const delay = ctx.createDelay();
+            delay.delayTime.value = delayTime;
+            const feedback = ctx.createGain();
+            feedback.gain.value = feedbackVal;
+            const mix = ctx.createGain();
+            src.connect(delay);
+            delay.connect(feedback);
+            feedback.connect(delay);
+            src.connect(mix);
+            delay.connect(mix);
+            return mix;
+        }
+
+        // Lógica de distorsión
+        function applyDistLogic(ctx, src) {
+            const amt = parseInt(document.getElementById('distAmt').value);
+            const ws = ctx.createWaveShaper();
+            const n = 44100, curve = new Float32Array(n), k = amt, deg = Math.PI/180;
+            for(let i=0; i<n; ++i) {
+                const x = i*2/n-1;
+                curve[i] = (3+k)*x*20*deg/(Math.PI+k*Math.abs(x));
+            }
+            ws.curve = curve;
+            src.connect(ws);
+            return ws;
+        }
+
+        function applySpeedLogic(ctx, src) {
+            src.playbackRate.value = parseFloat(document.getElementById('speedAmt').value);
+            return src;
+        }
+
+        // Función auxiliar para exportación
+        function exportWav() {
+            if (!currentBuffer) return;
+            const bufferWav = audioBufferToWav(currentBuffer);
+            const blob = new Blob([bufferWav], { type: 'audio/wav' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = 'audio_procesado.wav';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            }, 100);
+        }
+
+        function audioBufferToWav(buffer) {
+            const numOfChan = buffer.numberOfChannels;
+            const length = buffer.length * numOfChan * 2 + 44;
+            const bufferWav = new ArrayBuffer(length);
+            const view = new DataView(bufferWav);
+            const channels = [];
+            let offset = 0;
+            let pos = 0;
+
+            function setUint16(data) {
+                view.setUint16(offset, data, true);
+                offset += 2;
+            }
+            function setUint32(data) {
+                view.setUint32(offset, data, true);
+                offset += 4;
+            }
+
+            setUint32(0x46464952); // "RIFF"
+            setUint32(length - 8); // tamaño archivo
+            setUint32(0x45564157); // "WAVE"
+            setUint32(0x20746d66); // "fmt " chunk
+            setUint32(16);         // longitud chunk
+            setUint16(1);          // PCM
+            setUint16(numOfChan);
+            setUint32(buffer.sampleRate);
+            setUint32(buffer.sampleRate * 2 * numOfChan); // byte rate
+            setUint16(numOfChan * 2); // block align
+            setUint16(16);         // bits per sample
+            setUint32(0x61746164); // "data" chunk
+            setUint32(length - offset - 4); // tamaño datos
+
+            for (let i = 0; i < buffer.numberOfChannels; i++) {
+                channels.push(buffer.getChannelData(i));
+            }
+
+            while (pos < buffer.length) {
+                for (let i = 0; i < numOfChan; i++) {
+                    let sample = Math.max(-1, Math.min(1, channels[i][pos]));
+                    sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+                    view.setInt16(offset, sample, true);
+                    offset += 2;
+                }
+                pos++;
+            }
+
+            return bufferWav;
+        }
+
+        function applyPitchLogic(ctx, src) {
+            const semitones = parseFloat(document.getElementById('pitchAmt').value);
+            src.playbackRate.value = Math.pow(2, semitones / 12);
+            return src;
+        }
+
+        // Obtener el pico máximo absoluto de un buffer de audio
+        function getPeak(buffer) {
+            let max = 0;
+            for (let c = 0; c < buffer.numberOfChannels; c++) {
+                const data = buffer.getChannelData(c);
+                for (let i = 0; i < data.length; i++) {
+                    const val = Math.abs(data[i]);
+                    if (val > max) max = val;
+                }
+            }
+            return max;
+        }
+
+        // Lógica de normalización
+        function applyNormLogic(ctx, src) {
+            const peak = getPeak(currentBuffer);
+            const targetDb = parseFloat(document.getElementById('normDb').value);
+            const targetAmp = Math.pow(10, targetDb / 20);
+            const gainVal = peak > 0 ? (targetAmp / peak) : 1.0;
+            
+            const gainNode = ctx.createGain();
+            gainNode.gain.value = gainVal;
+            src.connect(gainNode);
+            return gainNode;
+        }
+
+        function applyReverbLogic(ctx, src) {
+            const roomSize = parseFloat(document.getElementById('reverbRoomSize').value);
+            const feedbackVal = parseFloat(document.getElementById('reverbFeedback').value);
+            const diffusionVal = parseFloat(document.getElementById('reverbDiffusion').value) / 100;
+            const stereoVal = parseFloat(document.getElementById('reverbStereo').value) / 100;
+            const mixVal = parseFloat(document.getElementById('reverbMix').value) / 100;
+            const preDelayVal = parseFloat(document.getElementById('reverbPreDelay').value) / 1000;
+
+            const inputGain = ctx.createGain();
+            
+            // Creación del nodo de Pre-delay aplicado solo a la señal mojada (Wet)
+            const preDelayNode = ctx.createDelay(1.0);
+            preDelayNode.delayTime.value = preDelayVal;
+            
+            src.connect(preDelayNode);
+            preDelayNode.connect(inputGain);
+
+            const dryGain = ctx.createGain();
+            const wetGainL = ctx.createGain();
+            const wetGainR = ctx.createGain();
+
+            dryGain.gain.value = 1.0 - mixVal;
+            wetGainL.gain.value = mixVal;
+            wetGainR.gain.value = mixVal;
+
+            src.connect(dryGain);
+
+            // Tiempos base desfasados con números primos
+            const combBaseTimes = [0.0253, 0.0269, 0.0289, 0.0307, 0.0322, 0.0338, 0.0353, 0.0366];
+            const combOutputsL = ctx.createGain();
+            const combOutputsR = ctx.createGain();
+
+            // Rango de delays base: 0.001s (0%) a 0.05s (100%)
+            const delayAt0 = 0.001;
+            const delayAt100 = 0.05;
+            const baseFactor = delayAt0 + diffusionVal * (delayAt100 - delayAt0);
+
+            combBaseTimes.forEach((primeTime, i) => {
+                const delayNode = ctx.createDelay(5.0);
+                const spreadScale = primeTime / 0.030;
+                const targetDelay = baseFactor * spreadScale;
+                
+                delayNode.delayTime.value = targetDelay;
+
+                // Modulación de tono dinámica (LFO) por línea de retardo
+                const osc = ctx.createOscillator();
+                const oscGain = ctx.createGain();
+                osc.frequency.value = 0.5 + (i * 0.25);
+                oscGain.gain.value = targetDelay * 0.015; 
+                
+                osc.connect(oscGain);
+                oscGain.connect(delayNode.delayTime);
+                osc.start();
+
+                const feedbackNode = ctx.createGain();
+                const scaledFeedback = Math.min(0.995, feedbackVal * (0.8 + (roomSize * 0.05)));
+                feedbackNode.gain.value = scaledFeedback;
+
+                inputGain.connect(delayNode);
+                delayNode.connect(feedbackNode);
+                feedbackNode.connect(delayNode);
+
+                // Distribución para generar espacio estéreo
+                if (i % 2 === 0) {
+                    delayNode.connect(combOutputsL);
+                } else {
+                    delayNode.connect(combOutputsR);
+                }
+            });
+
+            // Filtros Allpass para canal izquierdo
+            const allpassBaseTimes = [0.0126, 0.0100, 0.0077, 0.0051];
+            const baseAllpassAt0 = 0.0005;
+            const baseAllpassAt100 = 0.01;
+            const baseAllpassFactor = baseAllpassAt0 + diffusionVal * (baseAllpassAt100 - baseAllpassAt0);
+            
+            let lastNodeL = combOutputsL;
+            allpassBaseTimes.forEach((primeTime, i) => {
+                const allpass = ctx.createBiquadFilter();
+                allpass.type = 'allpass';
+                
+                const spreadScale = primeTime / 0.008;
+                const finalDelayTime = baseAllpassFactor * spreadScale;
+                allpass.frequency.value = 1 / Math.max(0.0001, finalDelayTime);
+                
+                const osc = ctx.createOscillator();
+                const oscGain = ctx.createGain();
+                osc.frequency.value = 0.12 + (i * 0.08);
+                oscGain.gain.value = 1.5;
+                
+                osc.connect(oscGain);
+                oscGain.connect(allpass.frequency);
+                osc.start();
+
+                lastNodeL.connect(allpass);
+                lastNodeL = allpass;
+            });
+
+            // Filtros Allpass para canal derecho (decorrelacionados)
+            let lastNodeR = combOutputsR;
+            allpassBaseTimes.forEach((primeTime, i) => {
+                const allpass = ctx.createBiquadFilter();
+                allpass.type = 'allpass';
+                
+                const spreadScale = (primeTime * 1.07) / 0.008;
+                const finalDelayTime = baseAllpassFactor * spreadScale;
+                allpass.frequency.value = 1 / Math.max(0.0001, finalDelayTime);
+                
+                const osc = ctx.createOscillator();
+                const oscGain = ctx.createGain();
+                osc.frequency.value = 0.14 + (i * 0.07);
+                oscGain.gain.value = 1.7;
+                
+                osc.connect(oscGain);
+                oscGain.connect(allpass.frequency);
+                osc.start();
+
+                lastNodeR.connect(allpass);
+                lastNodeR = allpass;
+            });
+
+            lastNodeL.connect(wetGainL);
+            lastNodeR.connect(wetGainR);
+
+            // Matriz de ancho estéreo (Mid/Side lineal)
+            const monoMix = ctx.createGain();
+            monoMix.gain.value = 0.5;
+            wetGainL.connect(monoMix);
+            wetGainR.connect(monoMix);
+
+            const monoL = ctx.createGain();
+            const monoR = ctx.createGain();
+            monoL.gain.value = 1.0 - stereoVal;
+            monoR.gain.value = 1.0 - stereoVal;
+            monoMix.connect(monoL);
+            monoMix.connect(monoR);
+
+            const directL = ctx.createGain();
+            const directR = ctx.createGain();
+            directL.gain.value = stereoVal;
+            directR.gain.value = stereoVal;
+            wetGainL.connect(directL);
+            wetGainR.connect(directR);
+
+            const finalL = ctx.createGain();
+            const finalR = ctx.createGain();
+            monoL.connect(finalL);
+            directL.connect(finalL);
+            monoR.connect(finalR);
+            directR.connect(finalR);
+
+            const merger = ctx.createChannelMerger(2);
+            finalL.connect(merger, 0, 0);
+            finalR.connect(merger, 0, 1);
+
+            const outputMix = ctx.createGain();
+            outputMix.channelCount = 2;
+            outputMix.channelCountMode = 'explicit';
+            
+            dryGain.connect(outputMix);
+            merger.connect(outputMix);
+
+            return outputMix;
+        }
+
+        function applyFlangerLogic(ctx, src) {
+            const freq = parseFloat(document.getElementById('flangerFreq').value);
+            const delay = ctx.createDelay();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.002;
+            osc.frequency.value = freq;
+            osc.connect(gain);
+            gain.connect(delay.delayTime);
+            osc.start();
+            src.connect(delay);
+            const mix = ctx.createGain();
+            src.connect(mix);
+            delay.connect(mix);
+            return mix;
+        }
+
+        function applyTremoloLogic(ctx, src) {
+            const freq = parseFloat(document.getElementById('tremoloFreq').value);
+            const gain = ctx.createGain();
+            const osc = ctx.createOscillator();
+            osc.frequency.value = freq;
+            osc.connect(gain.gain);
+            osc.start();
+            src.connect(gain);
+            return gain;
+        }
+
+        function applyEq() { process(applyEqLogic); closeModal('modalEq'); }
+        function applyEco() { process(applyEcoLogic); closeModal('modalEco'); }
+        function applyDist() { process(applyDistLogic); closeModal('modalDist'); }
+        function applySpeed() { process(applySpeedLogic); closeModal('modalSpeed'); }
+        function applyPitch() { process(applyPitchLogic); closeModal('modalPitch'); }
+        function applyReverb() { process(applyReverbLogic); closeModal('modalReverb'); }
+        function applyFlanger() { process(applyFlangerLogic); closeModal('modalFlanger'); }
+        function applyTremolo() { process(applyTremoloLogic); closeModal('modalTremolo'); }
+        function applyNorm() { process(applyNormLogic); closeModal('modalNorm'); }
+
+        function applyReverse() {
+            saveState();
+            const newBuf = audioCtx.createBuffer(currentBuffer.numberOfChannels, currentBuffer.length, currentBuffer.sampleRate);
+            for(let c=0; c<currentBuffer.numberOfChannels; c++){
+                const d = currentBuffer.getChannelData(c);
+                const nd = newBuf.getChannelData(c);
+                for(let i=0; i<d.length; i++) nd[i] = d[d.length - 1 - i];
+            }
+            currentBuffer = newBuf;
+            precomputeSpectrogram();
+            draw();
+        }
+
+        document.getElementById('btnPlay').onclick = () => {
+            if(isPlaying) return;
+            source = audioCtx.createBufferSource();
+            source.buffer = currentBuffer;
+            
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            
+            const g = audioCtx.createGain();
+            g.gain.value = document.getElementById('volRange').value;
+            
+            source.connect(analyser);
+            analyser.connect(g);
+            g.connect(audioCtx.destination);
+            
+            source.start(0, startTime);
+            startedAt = audioCtx.currentTime - startTime;
+            isPlaying = true;
+            tick();
+        };
+
+        document.getElementById('btnStop').onclick = stop;
+
+        function stop() {
+            stopPreview();
+            if(isPlaying) {
+                try { source.stop(); } catch(e) {}
+                isPlaying = false;
+                startTime = 0;
+                cancelAnimationFrame(animFrame);
+                playhead.style.left = '0%';
+            }
+        }
+
+        function tick() {
+            if(!isPlaying && !isPreviewing) return;
+            const now = audioCtx.currentTime - startedAt;
+            const duration = currentBuffer.duration;
+            if(now >= duration) { stop(); return; }
+            playhead.style.left = (now / duration * 100) + '%';
+            document.getElementById('timeDisplay').innerText = `${fmt(now)} / ${fmt(duration)}`;
+            
+            // Redibujar de forma síncrona si está activo para actualizar la barra del cabezal
+            draw();
+            
+            animFrame = requestAnimationFrame(tick);
+        }
+
+        function fmt(s) {
+            const m = Math.floor(s/60);
+            const r = Math.floor(s%60);
+            return `${m}:${r.toString().padStart(2,'0')}`;
+        }
+    </script>
+</body>
+</html>
